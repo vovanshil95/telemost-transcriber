@@ -10,6 +10,7 @@ CLI без веб-формы:
 import argparse
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -22,8 +23,10 @@ import numpy as np
 import websockets
 
 from settings import Settings, get_settings
+from segments import split
 from speakers import SpeakerTracker
 
+logger = logging.getLogger(__name__)
 PAGE_HEADERS = {"Origin": "https://telemost.yandex.ru", "Referer": "https://telemost.yandex.ru/"}
 STREAM_HEADERS = {"Origin": "https://runtime.strm.yandex.ru", "Referer": "https://runtime.strm.yandex.ru/"}
 CHUNK_MS = 100  # сколько звука в одном кадре WebSocket
@@ -144,15 +147,26 @@ async def transcribe(url: str, relay: str, out: Path, ffmpeg: str, tracker: Spea
                 transport.close()
 
         async def write() -> None:
-            """Дописывает итоговые фразы в файл: время начала фразы и имя говорящего, если оно известно."""
+            """Дописывает итоговые фразы в файл: строка на предложение — время, имя говорящего (если известно), текст.
+
+            Фраза SpeechKit может содержать реплики нескольких людей (в диалоге без пауз), поэтому она режется
+            по словам: у каждого слова время, а кто говорил — по рамке в этот момент (segments.split).
+            """
             async for raw in ws:
                 event = json.loads(raw)
                 if event["type"] == "final":
-                    name = tracker.speaker(event["start"], event["end"]) if tracker else None
-                    clock = time.strftime("%H:%M:%S", time.localtime(started + event["start"]))
-                    line = f"**[{clock}]{f' {name}:' if name else ''}** {event['text']}\n\n"
+                    if event.get("words"):
+                        logger.debug("слова: " + " ".join(f"{w[0]}@{w[1]}" for w in event["words"]))
+                    if tracker and event.get("words"):
+                        parts = split(event["text"], event["words"], tracker.name_at)
+                    else:
+                        parts = [(event["start"], tracker.speaker(event["start"], event["end"]) if tracker else None, event["text"])]
+                    lines = []
+                    for start, name, text in parts:
+                        clock = time.strftime("%H:%M:%S", time.localtime(started + start))
+                        lines.append(f"**[{clock}]{f' {name}:' if name else ''}** {text}\n\n")
                     with out.open("a", encoding="utf-8") as f:
-                        f.write(line)
+                        f.write("".join(lines))
                 elif event["type"] in ("done", "error"):
                     if event["type"] == "error":
                         raise RuntimeError(f"шлюз: {event.get('message')}")

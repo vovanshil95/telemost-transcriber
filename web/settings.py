@@ -24,6 +24,7 @@ class Settings(BaseSettings):
         speaker_border_rgb: цвет рамки, которой Телемост обводит плитку говорящего.
         speaker_border_tolerance: допуск цвета рамки по каждому каналу RGB.
         speaker_name_ttl_s: через сколько секунд перечитать имя под плиткой (участник мог смениться).
+        speaker_lag_s: насколько рамка говорящего запаздывает за звуком, с (сдвиг при подписи слов).
         ocr_langs: языки tesseract для подписей участников.
         speechkit_sample_rate: частота PCM, которую ждёт шлюз (та же переменная, что у шлюза).
         bb_url: адрес сервера bb; пусто — подсказки bb выключены.
@@ -52,6 +53,7 @@ class Settings(BaseSettings):
     speaker_border_rgb: tuple[int, int, int] = (68, 194, 126)
     speaker_border_tolerance: int = 40
     speaker_name_ttl_s: float = 120.0
+    speaker_lag_s: float = 0.0
     ocr_langs: str = "rus+eng"
     speechkit_sample_rate: int = 16000
     bb_url: str = ""

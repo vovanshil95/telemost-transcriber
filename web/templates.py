@@ -17,7 +17,7 @@ button{padding:8px 16px;font-size:15px;cursor:pointer}
 .narrow{max-width:900px}
 .cols{display:flex;gap:28px;align-items:flex-start}
 .main{flex:1 1 60%;min-width:0}
-#text p{margin:0 0 10px}#status{font-weight:600}
+#text p{margin:0 0 10px}#text p.who{margin:16px 0 4px}#text .t{color:#888}#status{font-weight:600}
 aside{flex:1 1 40%;min-width:0;position:sticky;top:12px;border:1px solid #ddd;border-radius:8px;padding:12px 14px;background:#fafafa}
 aside h2{margin:0 0 4px;font-size:18px}
 #notes{max-height:62vh;overflow:auto;margin:8px 0}
@@ -31,6 +31,19 @@ SCRIPT = """
 const $ = id => document.getElementById(id);
 const esc = s => s.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
 const md = p => p.startsWith("# ") ? "<h2>" + esc(p.slice(2)) + "</h2>" : "<p>" + esc(p).replace(/\\*\\*(.+?)\\*\\*/g, "<b>$1</b>") + "</p>";
+// Реплика «**[время] Имя:** текст»: имя — заголовком, только когда говорящий сменился (как в расшифровках Телемоста)
+const LINE = /^\\*\\*\\[([\\d:]+)\\](?: (.+?):)?\\*\\* ([\\s\\S]*)$/;
+function render(paras) {
+  let who = null;
+  return paras.map(p => {
+    const m = p.match(LINE);
+    if (!m) { who = null; return md(p); }
+    const name = m[2] || "";  // пусто — говорящего не определили
+    const head = name !== who ? '<p class="who"><b>' + (name ? esc(name) : "Кто — не определено") + ":</b></p>" : "";
+    who = name;
+    return head + '<p><span class="t">[' + m[1] + "]</span> " + esc(m[3]) + "</p>";
+  }).join("");
+}
 const WHO = {bb: "bb", you: "Вы", system: "ошибка"};
 const hhmm = t => new Date(t * 1000).toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"});
 let timer = null;
@@ -41,7 +54,7 @@ async function load() {
   if (!r.ok) { $("status").textContent = "ошибка " + r.status; return; }
   const d = await r.json();
   const bottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 60;
-  $("text").innerHTML = d.text.split(/\\n\\s*\\n/).filter(p => p.trim()).map(md).join("");
+  $("text").innerHTML = render(d.text.split(/\\n\\s*\\n/).filter(p => p.trim()));
   $("status").textContent = d.status;
   if ($("stop")) $("stop").style.display = d.transcribing ? "inline" : "none";
   if (d.bb.enabled || d.bb.notes.length) {

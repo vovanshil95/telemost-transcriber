@@ -1,5 +1,6 @@
 """Кто говорит в трансляции Телемоста: цветная рамка вокруг плитки говорящего + имя под плиткой (tesseract)."""
 
+import logging
 import re
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import numpy as np
 
 from settings import Settings
 
+logger = logging.getLogger(__name__)
 KEEP_S = 900.0  # сколько секунд журнала говорящих держать в памяти
 
 
@@ -39,6 +41,7 @@ class SpeakerTracker:
         self.rgb = np.array(settings.speaker_border_rgb, dtype=np.int16)
         self.timeline: list[tuple[float, str | None]] = []
         self.names: dict[tuple[int, ...], tuple[float, str]] = {}
+        self.last_name: str | None = None
 
     def add_frame(self, t: float, frame: np.ndarray) -> None:
         """Запоминает, кто говорит в момент t.
@@ -48,7 +51,11 @@ class SpeakerTracker:
             frame: кадр RGB (height, width, 3).
         """
         rect = self.active_tile(frame)
-        self.timeline.append((t, self._name(t, frame, rect) if rect else None))
+        name = self._name(t, frame, rect) if rect else None
+        if name and name != self.last_name:  # для подбора SPEAKER_LAG_S: когда рамка перешла к другому
+            logger.debug(f"рамка: {t:.1f} с — {name}")
+            self.last_name = name
+        self.timeline.append((t, name))
         while self.timeline and self.timeline[0][0] < t - KEEP_S:
             self.timeline.pop(0)
 
@@ -67,6 +74,20 @@ class SpeakerTracker:
             return Counter(during).most_common(1)[0][0]
         before = [n for t, n in self.timeline if start - 3 <= t < start and n]
         return before[-1] if before else None
+
+    def name_at(self, t: float, window: float = 0.5) -> str | None:
+        """Кто чаще всех был в рамке в окрестности момента t (для подписи отдельных слов).
+
+        Args:
+            t: время от начала потока, с.
+            window: полуширина окна, с (при 2 кадрах в секунду — 2 кадра).
+
+        Returns:
+            Имя или None.
+        """
+        t += self.settings.speaker_lag_s
+        near = [n for ft, n in self.timeline if t - window <= ft <= t + window and n]
+        return Counter(near).most_common(1)[0][0] if near else None
 
     def active_tile(self, frame: np.ndarray) -> tuple[int, int, int, int] | None:
         """Ищет рамку говорящего: длинные горизонтальные и вертикальные линии её цвета.

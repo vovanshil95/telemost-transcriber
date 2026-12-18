@@ -78,7 +78,7 @@ class SpeechKitService:
         """Пересылает звук клиента в SpeechKit и отдаёт клиенту текст, пока звук не кончится.
 
         Клиенту уходят события {"type": "partial", "text", "start"},
-        {"type": "final", "text", "start", "end"} и в конце {"type": "done"}; время — секунды от начала сессии.
+        {"type": "final", "text", "start", "end", "words"} и в конце {"type": "done"}; время — секунды от начала сессии.
 
         Args:
             receive: следующий кусок PCM s16le моно или None, когда звук кончился.
@@ -170,6 +170,8 @@ class SpeechKitService:
                 "text": alt.text,
                 "start": round((offset_ms + alt.start_time_ms) / 1000, 2),
                 "end": round((offset_ms + alt.end_time_ms) / 1000, 2),
+                # слова сырого текста со временем, с — чтобы клиент мог разрезать фразу по говорящим
+                "words": [[w.text, round((offset_ms + w.start_time_ms) / 1000, 2), round((offset_ms + w.end_time_ms) / 1000, 2)] for w in alt.words],
             }
             if not self.settings.text_normalization:
                 await self._flush(session, send)
